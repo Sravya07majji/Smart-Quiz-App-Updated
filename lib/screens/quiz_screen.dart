@@ -1,234 +1,379 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
 import '../data/questions.dart';
 import '../models/question_model.dart';
 
 class QuizScreen extends StatefulWidget {
-  const QuizScreen({super.key});
+  final String category;
+
+  const QuizScreen({super.key, required this.category});
 
   @override
   State<QuizScreen> createState() => _QuizScreenState();
 }
 
 class _QuizScreenState extends State<QuizScreen> {
-  static const int questionDuration = 30;
+  late List<Question> questions;
 
-  int currentIndex = 0;
-  int secondsLeft = questionDuration;
-  Timer? questionTimer;
+  List<int?> selectedAnswers = [];
 
-  late List<int?> selectedAnswers;
-  late List<Question> quizQuestions;
-  late String category;
+  int currentQuestionIndex = 0;
+  int timeRemaining = 30;
 
-  bool answerSubmitted = false;
+  Timer? timer;
   bool quizFinished = false;
-  bool initialized = false;
+
+  static const Color primaryColor = Color(0xFF5425A8);
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!initialized) {
-      category = ModalRoute.of(context)!.settings.arguments as String? ?? 'Technology';
-      quizQuestions = List<Question>.from(getQuestions(category))..shuffle();
-      selectedAnswers = List<int?>.filled(quizQuestions.length, null);
-      initialized = true;
-      startQuestionTimer();
-    }
+  void initState() {
+    super.initState();
+
+    questions = List<Question>.from(getQuestions(widget.category))..shuffle();
+
+    selectedAnswers = List<int?>.filled(questions.length, null);
+
+    _startTimer();
   }
 
-  void startQuestionTimer() {
-    questionTimer?.cancel();
-    secondsLeft = questionDuration;
-    questionTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+  void _startTimer() {
+    timer?.cancel();
+
+    setState(() {
+      timeRemaining = 30;
+    });
+
+    timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted || quizFinished) {
         timer.cancel();
         return;
       }
-      if (secondsLeft > 1) {
-        setState(() => secondsLeft--);
+
+      if (timeRemaining > 1) {
+        setState(() {
+          timeRemaining--;
+        });
       } else {
         timer.cancel();
+
         setState(() {
-          secondsLeft = 0;
-          // A timed-out question stays unanswered and is counted as incorrect.
-          answerSubmitted = true;
+          timeRemaining = 0;
         });
-        Future.delayed(const Duration(milliseconds: 900), () {
-          if (mounted && !quizFinished) nextQuestion();
+
+        Future.delayed(const Duration(milliseconds: 700), () {
+          if (mounted && !quizFinished) {
+            _goNext();
+          }
         });
       }
     });
   }
 
-  void finishQuiz() {
-    if (quizFinished) return;
-    quizFinished = true;
-    questionTimer?.cancel();
-    int score = 0;
-    for (int i = 0; i < quizQuestions.length; i++) {
-      if (selectedAnswers[i] == quizQuestions[i].correctAnswer) score++;
+  void _selectAnswer(int index) {
+    if (selectedAnswers[currentQuestionIndex] != null || quizFinished) {
+      return;
     }
-    Navigator.pushReplacementNamed(context, '/result', arguments: {
-      'score': score,
-      'total': quizQuestions.length,
-      'category': category,
-    });
-  }
 
-  void selectAnswer(int optionNumber) {
-    if (answerSubmitted || secondsLeft == 0) return;
     setState(() {
-      selectedAnswers[currentIndex] = optionNumber;
-      answerSubmitted = true;
+      selectedAnswers[currentQuestionIndex] = index;
     });
-    questionTimer?.cancel();
   }
 
-  void nextQuestion() {
-    if (currentIndex < quizQuestions.length - 1) {
+  void _goNext() {
+    if (quizFinished) return;
+
+    if (currentQuestionIndex < questions.length - 1) {
       setState(() {
-        currentIndex++;
-        answerSubmitted = selectedAnswers[currentIndex] != null;
+        currentQuestionIndex++;
       });
-      startQuestionTimer();
-      if (answerSubmitted) questionTimer?.cancel();
+
+      _startTimer();
     } else {
-      finishQuiz();
+      _finishQuiz();
     }
   }
 
-  void previousQuestion() {
-    if (currentIndex > 0) {
+  void _goPrevious() {
+    if (currentQuestionIndex > 0 && !quizFinished) {
       setState(() {
-        currentIndex--;
-        answerSubmitted = selectedAnswers[currentIndex] != null;
+        currentQuestionIndex--;
       });
-      startQuestionTimer();
-      if (answerSubmitted) questionTimer?.cancel();
+
+      _startTimer();
     }
+  }
+
+  void _finishQuiz() {
+    if (quizFinished) return;
+
+    quizFinished = true;
+    timer?.cancel();
+
+    int correctCount = 0;
+
+    for (int i = 0; i < questions.length; i++) {
+      if (selectedAnswers[i] != null &&
+          selectedAnswers[i]! + 1 == questions[i].correctAnswer) {
+        correctCount++;
+      }
+    }
+
+    final incorrectCount = questions.length - correctCount;
+    final percentage = questions.isEmpty
+        ? 0.0
+        : (correctCount / questions.length) * 100;
+
+    Navigator.pushReplacementNamed(
+      context,
+      '/result',
+      arguments: {
+        'category': widget.category,
+        'questions': questions,
+        'selectedAnswers': selectedAnswers,
+        'score': correctCount,
+        'correctCount': correctCount,
+        'incorrectCount': incorrectCount,
+        'totalQuestions': questions.length,
+        'percentage': percentage,
+      },
+    );
+  }
+
+  Color _getOptionColor(int index, Question question) {
+    final selected = selectedAnswers[currentQuestionIndex];
+
+    if (selected == null) {
+      return Theme.of(context).cardColor;
+    }
+
+    if (index + 1 == question.correctAnswer) {
+      return Colors.green.withValues(alpha: 0.15);
+    }
+
+    if (index == selected) {
+      return Colors.red.withValues(alpha: 0.15);
+    }
+
+    return Theme.of(context).cardColor;
+  }
+
+  Color _getOptionBorderColor(int index, Question question) {
+    final selected = selectedAnswers[currentQuestionIndex];
+
+    if (selected == null) {
+      return Colors.grey.withValues(alpha: 0.35);
+    }
+
+    if (index + 1 == question.correctAnswer) {
+      return Colors.green;
+    }
+
+    if (index == selected) {
+      return Colors.red;
+    }
+
+    return Colors.grey.withValues(alpha: 0.35);
   }
 
   @override
   void dispose() {
-    questionTimer?.cancel();
+    timer?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final question = quizQuestions[currentIndex];
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = const Color(0xFF5425A8);
+    if (questions.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Quiz')),
+        body: const Center(child: Text('No questions available.')),
+      );
+    }
+
+    final question = questions[currentQuestionIndex];
+    final selected = selectedAnswers[currentQuestionIndex];
+    final hasAnswered = selected != null;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text('$category Quiz'),
-        backgroundColor: accent,
-        foregroundColor: Colors.white,
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Question ${currentIndex + 1} of ${quizQuestions.length}',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 15),
-            LinearProgressIndicator(
-              value: (currentIndex + 1) / quizQuestions.length,
-              color: accent,
-              backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-            ),
-            const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Time for this question', style: TextStyle(fontWeight: FontWeight.bold)),
-                Text('00:${secondsLeft.toString().padLeft(2, '0')}',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold,
-                        color: secondsLeft <= 10 ? Colors.red : accent)),
-              ],
-            ),
-            const SizedBox(height: 25),
-            Text(question.question,
-                style: const TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 25),
-            Expanded(
-              child: ListView.builder(
-                itemCount: question.options.length,
-                itemBuilder: (context, index) {
-                  final optionNumber = index + 1;
-                  final isSelected = selectedAnswers[currentIndex] == optionNumber;
-                  final isCorrect = question.correctAnswer == optionNumber;
-                  Color optionColor = Theme.of(context).colorScheme.surface;
-                  Color borderColor = Theme.of(context).colorScheme.outlineVariant;
-                  if (answerSubmitted && isCorrect) {
-                    optionColor = Colors.green.withValues(alpha: 0.18);
-                    borderColor = Colors.green;
-                  } else if (answerSubmitted && isSelected && !isCorrect) {
-                    optionColor = Colors.red.withValues(alpha: 0.18);
-                    borderColor = Colors.red;
-                  } else if (isSelected) {
-                    optionColor = accent.withValues(alpha: 0.16);
-                    borderColor = accent;
-                  }
-                  return GestureDetector(
-                    onTap: () => selectAnswer(optionNumber),
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 15),
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: optionColor,
-                        borderRadius: BorderRadius.circular(15),
-                        border: Border.all(color: borderColor, width: 2),
-                      ),
-                      child: Row(children: [
-                        CircleAvatar(
-                          radius: 16,
-                          backgroundColor: accent,
-                          child: Text('$optionNumber', style: const TextStyle(color: Colors.white)),
-                        ),
-                        const SizedBox(width: 15),
-                        Expanded(child: Text(question.options[index], style: const TextStyle(fontSize: 16))),
-                        if (answerSubmitted && isCorrect) const Icon(Icons.check_circle, color: Colors.green),
-                        if (answerSubmitted && isSelected && !isCorrect) const Icon(Icons.cancel, color: Colors.red),
-                      ]),
+      appBar: AppBar(title: Text(widget.category), centerTitle: true),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Question ${currentQuestionIndex + 1}/${questions.length}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
                     ),
-                  );
-                },
+                  ),
+                  Row(
+                    children: [
+                      const Icon(Icons.timer, color: primaryColor),
+                      const SizedBox(width: 6),
+                      Text(
+                        '$timeRemaining sec',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: timeRemaining <= 10
+                              ? Colors.red
+                              : primaryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ),
-            if (answerSubmitted)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 15),
-                child: Text(
-                  selectedAnswers[currentIndex] == question.correctAnswer
-                      ? 'Correct Answer! Great job!'
-                      : selectedAnswers[currentIndex] == null
-                          ? 'Time is up! This question was not answered.'
-                          : 'Wrong answer! Correct answer is shown in green.',
-                  style: TextStyle(fontWeight: FontWeight.bold,
-                      color: selectedAnswers[currentIndex] == question.correctAnswer ? Colors.green : Colors.red),
+
+              const SizedBox(height: 14),
+
+              LinearProgressIndicator(
+                value: (currentQuestionIndex + 1) / questions.length,
+                minHeight: 7,
+                backgroundColor: Colors.grey.withValues(alpha: 0.2),
+                color: primaryColor,
+                borderRadius: BorderRadius.circular(10),
+              ),
+
+              const SizedBox(height: 28),
+
+              Text(
+                question.question,
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.bold,
+                  height: 1.4,
                 ),
               ),
-            Row(children: [
+
+              const SizedBox(height: 22),
+
               Expanded(
-                child: OutlinedButton(
-                  onPressed: currentIndex == 0 ? null : previousQuestion,
-                  child: const Text('PREVIOUS'),
+                child: ListView.builder(
+                  itemCount: question.options.length,
+                  itemBuilder: (context, index) {
+                    final isCorrect = index + 1 == question.correctAnswer;
+                    final isSelected = selected == index;
+
+                    return GestureDetector(
+                      onTap: () => _selectAnswer(index),
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 13),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: _getOptionColor(index, question),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: _getOptionBorderColor(index, question),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 15,
+                              backgroundColor:
+                                  isSelected || (hasAnswered && isCorrect)
+                                  ? (isCorrect ? Colors.green : Colors.red)
+                                  : primaryColor.withValues(alpha: 0.12),
+                              child: Text(
+                                String.fromCharCode(65 + index),
+                                style: TextStyle(
+                                  color:
+                                      isSelected || (hasAnswered && isCorrect)
+                                      ? Colors.white
+                                      : primaryColor,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 13),
+                            Expanded(
+                              child: Text(
+                                question.options[index],
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            if (hasAnswered && isCorrect)
+                              const Icon(
+                                Icons.check_circle,
+                                color: Colors.green,
+                              )
+                            else if (isSelected)
+                              const Icon(Icons.cancel, color: Colors.red),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
-              const SizedBox(width: 15),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: nextQuestion,
-                  style: ElevatedButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.white),
-                  child: Text(currentIndex == quizQuestions.length - 1 ? 'FINISH' : 'NEXT'),
+
+              if (hasAnswered) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        selected + 1 == question.correctAnswer
+                            ? 'Correct Answer!'
+                            : 'Correct answer: ${question.options[question.correctAnswer - 1]}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: Colors.green,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Text(
+                        question.explanation,
+                        style: const TextStyle(height: 1.4),
+                      ),
+                    ],
+                  ),
                 ),
+              ],
+
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: currentQuestionIndex == 0 ? null : _goPrevious,
+                      child: const Text('Previous'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _goNext,
+                      child: Text(
+                        currentQuestionIndex == questions.length - 1
+                            ? 'Finish'
+                            : 'Next',
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ]),
-          ],
+            ],
+          ),
         ),
       ),
     );
