@@ -64,21 +64,6 @@ lib/
 └── main.dart
 ```
 
-## App Screenshots
-
-Add your application screenshots to the `screenshots/` folder and display them below.
-
-### Home Screen
-
-![Home Screen](screenshots/home_screen.png)
-
-### Quiz Screen
-
-![Quiz Screen](screenshots/Quiz_screen.png)
-
-### Result Screen
-
-![Result Screen](screenshots/Result_screen.png)
 
 ## How to Run the Project
 
